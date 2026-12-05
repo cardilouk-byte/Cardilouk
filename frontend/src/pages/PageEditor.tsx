@@ -1,5 +1,20 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import {
+  DndContext,
+  closestCenter,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { api } from "../api/client";
 
 type Section = {
@@ -32,6 +47,7 @@ export default function PageEditor() {
   const [page, setPage] = useState<Page | null>(null);
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
   async function load() {
     const { data } = await api.get(`/cms/pages/${encodeURIComponent(slug!)}/`);
@@ -73,22 +89,26 @@ export default function PageEditor() {
     await load();
   }
 
-  async function move(index: number, dir: -1 | 1) {
-    if (!page) return;
-    const arr = [...page.sections];
-    const j = index + dir;
-    if (j < 0 || j >= arr.length) return;
-    [arr[index], arr[j]] = [arr[j], arr[index]];
+  async function persistOrder(arr: Section[]) {
     await Promise.all(arr.map((s, i) => api.patch(`/cms/sections/${s.id}/`, { order: i })));
     await load();
+  }
+
+  function handleDragEnd(e: DragEndEvent) {
+    if (!page || !page.sections) return;
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const oldIndex = page.sections.findIndex((s) => s.id === active.id);
+    const newIndex = page.sections.findIndex((s) => s.id === over.id);
+    const reordered = arrayMove(page.sections, oldIndex, newIndex);
+    setPage({ ...page, sections: reordered });
+    persistOrder(reordered);
   }
 
   async function publish() {
     if (!page) return;
     setSaving(true);
-    await api.patch(`/cms/pages/${encodeURIComponent(page.slug)}/`, {
-      is_published: true,
-    });
+    await api.patch(`/cms/pages/${encodeURIComponent(page.slug)}/`, { is_published: true });
     setSaving(false);
     await load();
   }
@@ -118,7 +138,7 @@ export default function PageEditor() {
       </div>
 
       <div className="grid grid-cols-[200px_1fr_320px] gap-4">
-        {/* Left: add elements */}
+        {/* Left: element palette */}
         <div className="bg-slate-900 rounded-xl p-3 border border-slate-800 space-y-2">
           <h2 className="text-sm font-semibold text-slate-300 mb-2">Ajouter une section</h2>
           {SECTION_TYPES.map((s) => (
@@ -132,45 +152,77 @@ export default function PageEditor() {
           ))}
         </div>
 
-        {/* Center: preview */}
-        <div className="bg-white text-slate-900 rounded-xl p-6 space-y-4 min-h-[400px]">
-          <div className="text-xs text-slate-500 uppercase">Aperçu</div>
-          {page.sections.length === 0 && (
-            <p className="text-slate-400">Ajoutez une section depuis la gauche.</p>
-          )}
-          {page.sections.map((s, i) => (
-            <div
-              key={s.id}
-              onClick={() => setSelected(s.id ?? null)}
-              className={`p-4 rounded-lg border-2 cursor-pointer ${
-                selected === s.id ? "border-violet-500" : "border-transparent hover:border-slate-300"
-              } ${!s.visible ? "opacity-30" : ""}`}
-            >
-              <div className="flex justify-between items-start">
-                <div className="flex-1">
-                  <SectionPreview section={s} />
-                </div>
-                <div className="flex flex-col gap-1 ml-3">
-                  <button onClick={(e) => { e.stopPropagation(); move(i, -1); }} className="text-xs px-2 bg-slate-200 rounded">↑</button>
-                  <button onClick={(e) => { e.stopPropagation(); move(i, 1); }} className="text-xs px-2 bg-slate-200 rounded">↓</button>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); s.id && removeSection(s.id); }}
-                    className="text-xs px-2 bg-red-200 text-red-800 rounded"
-                  >
-                    ✕
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+        {/* Center: live preview with drag & drop */}
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+          <div className="bg-white text-slate-900 rounded-xl p-6 space-y-4 min-h-[400px]">
+            <div className="text-xs text-slate-500 uppercase">Aperçu (glissez-déposez pour réordonner)</div>
+            {page.sections.length === 0 && (
+              <p className="text-slate-400">Ajoutez une section depuis la gauche.</p>
+            )}
+            <SortableContext items={page.sections.map((s) => s.id!)} strategy={verticalListSortingStrategy}>
+              {page.sections.map((s) => (
+                <SortableSection
+                  key={s.id}
+                  section={s}
+                  selected={selected === s.id}
+                  onSelect={() => setSelected(s.id ?? null)}
+                  onRemove={() => s.id && removeSection(s.id)}
+                />
+              ))}
+            </SortableContext>
+          </div>
+        </DndContext>
 
-        {/* Right: config */}
+        {/* Right: config panel */}
         <div className="bg-slate-900 rounded-xl p-3 border border-slate-800">
           <h2 className="text-sm font-semibold text-slate-300 mb-2">
             {sel ? `Configurer : ${sel.type}` : "Sélectionnez une section"}
           </h2>
           {sel && <SectionConfig section={sel} onChange={updateSection} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SortableSection({
+  section,
+  selected,
+  onSelect,
+  onRemove,
+}: {
+  section: Section;
+  selected: boolean;
+  onSelect: () => void;
+  onRemove: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: section.id! });
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      onClick={onSelect}
+      className={`p-4 rounded-lg border-2 cursor-pointer ${
+        selected ? "border-violet-500" : "border-transparent hover:border-slate-300"
+      } ${!section.visible ? "opacity-30" : ""} ${isDragging ? "shadow-lg bg-slate-50" : ""}`}
+    >
+      <div className="flex justify-between items-start">
+        <div className="flex-1">
+          <SectionPreview section={section} />
+        </div>
+        <div className="flex items-center gap-2 ml-3">
+          <button
+            {...attributes}
+            {...listeners}
+            className="text-slate-500 hover:text-slate-800 cursor-grab px-1 text-lg"
+            title="Glisser pour réordonner"
+          >
+            ⠿
+          </button>
+          <button onClick={(e) => { e.stopPropagation(); onRemove(); }} className="text-xs px-2 bg-red-200 text-red-800 rounded">
+            ✕
+          </button>
         </div>
       </div>
     </div>
@@ -198,16 +250,19 @@ function SectionPreview({ section }: { section: Section }) {
       </div>
     );
   }
+  if (section.type === "products") {
+    return <div className="text-sm text-slate-500">🛒 Grille de {String(section.config.limit)} produits</div>;
+  }
+  if (section.type === "testimonials") {
+    return <div className="text-sm text-slate-500">💬 {String(section.config.limit)} témoignages</div>;
+  }
+  if (section.type === "pricing") {
+    return <div className="text-sm text-slate-500">💰 Plans tarifaires</div>;
+  }
   return <div className="text-sm text-slate-500">[Section {section.type}]</div>;
 }
 
-function SectionConfig({
-  section,
-  onChange,
-}: {
-  section: Section;
-  onChange: (s: Section) => void;
-}) {
+function SectionConfig({ section, onChange }: { section: Section; onChange: (s: Section) => void }) {
   const [draft, setDraft] = useState(section.config);
 
   useEffect(() => setDraft(section.config), [section.id]);

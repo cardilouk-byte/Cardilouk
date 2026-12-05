@@ -1,6 +1,5 @@
 from django.utils import timezone
-from django.db.models import Sum
-from rest_framework import viewsets, permissions, status
+from rest_framework import viewsets, permissions, status, mixins
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from notifications.services import notify
@@ -9,7 +8,7 @@ from .serializers import WalletSerializer, TransactionSerializer, PayoutSerializ
 from .services import debit_wallet
 
 
-class WalletViewSet(viewsets.GenericViewSet, permissions.IsAuthenticated and viewsets.mixins.ListModelMixin or viewsets.mixins.ListModelMixin):
+class WalletViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     serializer_class = WalletSerializer
     permission_classes = [permissions.IsAuthenticated]
 
