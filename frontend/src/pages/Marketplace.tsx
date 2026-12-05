@@ -26,6 +26,7 @@ export default function Marketplace() {
   const [price, setPrice] = useState("10");
   const [type, setType] = useState("digital");
   const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
 
   async function load() {
     try {
@@ -55,10 +56,29 @@ export default function Marketplace() {
     await load();
   }
 
+  async function pay(o: Order) {
+    setMsg("");
+    setErr("");
+    try {
+      const { data } = await api.post("/payments/intents/", { order_id: o.id, provider: "moncash" });
+      if (data.checkout_url) {
+        window.location.href = data.checkout_url;
+        return;
+      }
+      // dev: simulate the provider callback
+      await api.post(`/payments/${data.id}/simulate/`);
+      setMsg(`Commande #${o.id} payée ✓ (simulation dev)`);
+      await load();
+    } catch {
+      setErr("Échec du paiement");
+    }
+  }
+
   return (
     <div className="max-w-4xl space-y-6">
       <h1 className="text-2xl font-bold">Marketplace</h1>
       {err && <div className="bg-yellow-500/10 text-yellow-300 p-3 rounded-lg text-sm">{err}</div>}
+      {msg && <div className="bg-green-500/10 text-green-300 p-3 rounded-lg text-sm">{msg}</div>}
 
       <form onSubmit={create} className="flex gap-2 bg-slate-900 p-4 rounded-xl border border-slate-800">
         <input
@@ -114,11 +134,21 @@ export default function Marketplace() {
         {orders.length === 0 && <p className="p-4 text-slate-400 text-sm">Aucune commande.</p>}
         {orders.map((o) => (
           <div key={o.id} className="p-4 flex items-center gap-3 text-sm">
-            <div className="flex-1 font-semibold">{o.product_title}</div>
+            <div className="flex-1 font-semibold">#{o.id} {o.product_title}</div>
             <span className="text-slate-400">${o.amount}</span>
             <span className="text-violet-400">commission ${o.commission}</span>
             <span className="text-green-400">vendeur ${o.seller_earnings}</span>
-            <span className="text-xs px-2 py-1 rounded-full bg-slate-800">{o.status}</span>
+            <span className={`text-xs px-2 py-1 rounded-full ${
+              o.status === "paid" ? "bg-green-500/20 text-green-300" : "bg-yellow-500/20 text-yellow-300"
+            }`}>{o.status}</span>
+            {o.status === "pending" && (
+              <button
+                onClick={() => pay(o)}
+                className="text-xs px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg font-semibold"
+              >
+                Payer (MonCash)
+              </button>
+            )}
           </div>
         ))}
       </div>

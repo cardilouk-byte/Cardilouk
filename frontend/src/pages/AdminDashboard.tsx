@@ -7,6 +7,10 @@ const MENU: [string, string][] = [
   ["🎨 Theme Studio", "/admin/theme"],
   ["💰 Commissions", "/admin/commissions"],
   ["🛒 Marketplace", "/admin/marketplace"],
+  ["💼 Portefeuille", "/admin/wallet"],
+  ["✅ Retraits", "/admin/payouts"],
+  ["⭐ Abonnements", "/admin/subscriptions"],
+  ["🔔 Notifications", "/admin/notifications"],
 ];
 
 export default function AdminDashboard() {

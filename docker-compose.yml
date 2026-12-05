@@ -7,16 +7,35 @@ services:
       POSTGRES_PASSWORD: openmarket
     volumes:
       - pgdata:/var/lib/postgresql/data
-  web:
+    restart: unless-stopped
+
+  api:
     build: ./backend
-    command: python manage.py runserver 0.0.0.0:8000
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3"
     volumes:
       - ./backend:/app
     ports:
       - "8000:8000"
     environment:
+      DJANGO_DEBUG: "0"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me}
       DATABASE_URL: postgres://openmarket:openmarket@db:5432/openmarket
+      SITE_URL: ${SITE_URL:-http://localhost}
+      MONCASH_CLIENT_ID: ${MONCASH_CLIENT_ID:-}
+      MONCASH_CLIENT_SECRET: ${MONCASH_CLIENT_SECRET:-}
+      MONCASH_ENV: ${MONCASH_ENV:-sandbox}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
     depends_on:
       - db
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
 volumes:
   pgdata:
