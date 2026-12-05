@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: openmarket
+      POSTGRES_USER: openmarket
+      POSTGRES_PASSWORD: openmarket
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+  web:
+    build: ./backend
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgres://openmarket:openmarket@db:5432/openmarket
+    depends_on:
+      - db
+volumes:
+  pgdata:
